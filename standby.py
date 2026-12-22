@@ -23,7 +23,9 @@ ENV = os.environ.get
 DATA = Path(ENV("STANDBY_DATA_DIR", "/usr/src/paperless/data"))
 MEDIA = Path(ENV("STANDBY_MEDIA_DIR", "/usr/src/paperless/media"))
 STATE = Path(ENV("STANDBY_STATE_DIR", "/state"))  # SSH key, staging copy, lock
+STATUS = Path(ENV("STANDBY_STATUS_DIR", "/status"))  # history and logs, no secrets
 SOURCE = Path(ENV("STANDBY_SOURCE_DIR", "/source"))  # primary only: data, media, snapshot
+KEEP_RUNS = 30
 MARKER = DATA / ".paperless-ngx-standby.json"
 REINDEX = ENV(
     "STANDBY_REINDEX_CMD",
@@ -39,8 +41,28 @@ class Retry(Refused):
     """The primary changed while we were copying. Worth another attempt."""
 
 
+log_file = None  # set while a sync runs, so its output is also kept
+
+
+def write(text):
+    print(text, flush=True)
+    if log_file:
+        print(text, file=log_file, flush=True)
+
+
 def log(message):
-    print(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {message}", flush=True)
+    write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {message}")
+
+
+def run(command):
+    """Run a command and pass its output on line by line."""
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    ) as process:
+        for line in process.stdout:
+            write(line.rstrip())
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command)
 
 
 # --- database -------------------------------------------------------------
@@ -75,6 +97,14 @@ def count_documents(path):
     db = open_ro(path)
     try:
         return db.execute("SELECT count(*) FROM documents_document").fetchone()[0]
+    finally:
+        db.close()
+
+
+def document_ids(path):
+    db = open_ro(path)
+    try:
+        return {row[0] for row in db.execute("SELECT id FROM documents_document")}
     finally:
         db.close()
 
@@ -166,18 +196,16 @@ def primary():
 
 
 def rsync(source, target, *options):
-    subprocess.run(
-        ["rsync", "-rlt", "--partial", "--timeout=300", "--stats", "-h", *options,
-         "-e", shlex.join(ssh_command()), f"{primary()}:{source}", str(target)],
-        check=True,
-    )
+    run(["rsync", "-rlt", "--partial", "--timeout=300", "--stats", "-h", *options,
+         "-e", shlex.join(ssh_command()), f"{primary()}:{source}", str(target)])
 
 
 def sync_once(args, live, staged):
     log("1/6 Taking a database snapshot on the primary")
-    result = subprocess.run(
-        [*ssh_command(), primary(), "snapshot"], check=True, stdout=subprocess.PIPE, text=True
-    )
+    result = subprocess.run([*ssh_command(), primary(), "snapshot"], capture_output=True, text=True)
+    if result.stderr:
+        write(result.stderr.rstrip())
+    result.check_returncode()
     snapshot = json.loads(result.stdout)
     if snapshot["problems"]:
         raise Retry("The primary itself lacks files:\n  " + "\n  ".join(snapshot["problems"][:20]))
@@ -200,6 +228,8 @@ def sync_once(args, live, staged):
     if new < old * (1 - limit / 100) and not args.allow_shrink:
         raise Refused(f"Documents would drop from {old} to {new}. If that is right: sync --allow-shrink")
 
+    before, after = document_ids(live), document_ids(staged)
+
     log(f"4/6 Loading the database ({old} -> {new} documents)")
     write_marker(state="standby")
     copy_database(staged, live)
@@ -208,11 +238,50 @@ def sync_once(args, live, staged):
     rsync("media/documents/", f"{MEDIA}/documents/", "--delete-after")
 
     log("6/6 Rebuilding the search index")
-    subprocess.run(shlex.split(REINDEX), check=True)
-    return new
+    run(shlex.split(REINDEX))
+    return {"documents": new, "added": len(after - before), "removed": len(before - after)}
 
 
 def sync(args):
+    """Run a sync and record its result, whether it works or not."""
+    global log_file
+    started = dt.datetime.now().astimezone()
+    name = f"{started:%Y%m%d-%H%M%S}.log"
+    record = {"started": started.isoformat(timespec="seconds"), "result": "failed", "log": name}
+    (STATUS / "logs").mkdir(exist_ok=True)
+    with open(STATUS / "logs" / name, "w") as log_file:
+        try:
+            record.update(sync_all(args), result="ok")
+        except Exception as error:
+            record["error"] = explain(error)
+            print(f"FAILED: {record['error']}", file=log_file)
+            raise
+        finally:
+            log_file = None
+            record["seconds"] = round(time.time() - started.timestamp())
+            add_to_history(record)
+
+
+def add_to_history(record):
+    history = STATUS / "history.jsonl"
+    lines = history.read_text().splitlines() if history.exists() else []
+    lines = [*lines, json.dumps(record)][-KEEP_RUNS:]
+    partial = history.with_suffix(".partial")
+    partial.write_text("\n".join(lines) + "\n")
+    os.replace(partial, history)
+    kept = {json.loads(line)["log"] for line in lines}
+    for path in (STATUS / "logs").glob("*.log"):
+        if path.name not in kept:
+            path.unlink()
+
+
+def explain(error):
+    if isinstance(error, subprocess.CalledProcessError):
+        return f"{error.cmd[0]} ended with exit code {error.returncode}"
+    return str(error)
+
+
+def sync_all(args):
     live, staged = DATA / "db.sqlite3", STATE / "staged.sqlite3"
     marker = read_marker()
     if marker and marker.get("state") == "promoted":
@@ -227,15 +296,16 @@ def sync(args):
             raise Refused("Another sync is still running") from None
         for attempt in range(1, 4):
             try:
-                documents = sync_once(args, live, staged)
+                result = sync_once(args, live, staged)
                 break
             except Retry as error:
                 if attempt == 3:
                     raise
                 log(f"Attempt {attempt} failed, trying again: {error}")
                 time.sleep(int(ENV("RETRY_SECONDS", "60")))
-    write_marker(last_success=int(time.time()), documents=documents)
-    log(f"Done: {documents} documents in sync")
+    write_marker(last_success=int(time.time()), documents=result["documents"])
+    log("Done: {documents} documents in sync, {added} new, {removed} removed".format(**result))
+    return result
 
 
 def verify(_args):
@@ -311,12 +381,8 @@ def main():
     args = parser.parse_args()
     try:
         args.function(args)
-    except Refused as error:
-        sys.exit(f"FAILED: {error}")
-    except subprocess.CalledProcessError as error:
-        sys.exit(f"FAILED: {error.cmd[0]} ended with exit code {error.returncode}")
-    except (sqlite3.Error, OSError) as error:
-        sys.exit(f"FAILED: {error}")
+    except (Refused, subprocess.CalledProcessError, sqlite3.Error, OSError) as error:
+        sys.exit(f"FAILED: {explain(error)}")
 
 
 if __name__ == "__main__":

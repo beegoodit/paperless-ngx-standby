@@ -6,7 +6,8 @@ USER root
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends openssh-client rsync \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -o paperless -g paperless -m 700 /state /source /source/snapshot
+    && install -d -o paperless -g paperless -m 700 /state /source /source/snapshot \
+    && install -d -o paperless -g paperless -m 755 /status
 COPY --chmod=755 standby.py /usr/local/bin/standby
 
 # The container only waits. Coolify or cron starts the commands.

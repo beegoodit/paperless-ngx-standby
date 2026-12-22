@@ -8,6 +8,7 @@ services:
     init: true
     restart: unless-stopped
     environment:
+      TZ: ${TZ:-UTC}
       PRIMARY_HOST: ${PRIMARY_HOST:?set the address of the primary}
       PRIMARY_SSH_PORT: ${PRIMARY_SSH_PORT:-22}
       PRIMARY_SSH_USER: ${PRIMARY_SSH_USER:-root}
@@ -17,9 +18,11 @@ services:
       - paperless-data:/usr/src/paperless/data
       - paperless-media:/usr/src/paperless/media
       - state:/state
+      - status:/status
 
 volumes:
   state:
+  status:
   paperless-data:
     external: true
     name: ${PAPERLESS_DATA_VOLUME}

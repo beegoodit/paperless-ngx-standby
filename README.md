@@ -17,6 +17,8 @@ Keeps a second, running paperless-ngx in sync with your primary, one way, once a
 4. Only then it loads the database into the running standby.
 5. It removes deleted files and rebuilds the search index.
 
+The last 30 runs are kept in the `status` volume: one line each in `history.jsonl`, plus a log file per run.
+
 If a check fails, the standby keeps its old database and the command ends with an error.
 
 Anything you change on the standby is overwritten by the next sync.

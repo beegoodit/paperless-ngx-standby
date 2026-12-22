@@ -74,6 +74,8 @@ class EndToEnd(unittest.TestCase):
         make_paperless(self.standby, 0)
         self.state = self.tmp / "state"
         self.state.mkdir(mode=0o700)
+        self.status = self.tmp / "status"
+        self.status.mkdir()
 
         keys = self.tmp / "ssh"
         keys.mkdir(mode=0o700)
@@ -91,7 +93,8 @@ class EndToEnd(unittest.TestCase):
             **os.environ,
             "PRIMARY_HOST": "127.0.0.1", "PRIMARY_SSH_PORT": PORT, "PRIMARY_SSH_USER": getpass.getuser(),
             "STANDBY_DATA_DIR": str(self.standby / "data"), "STANDBY_MEDIA_DIR": str(self.standby / "media"),
-            "STANDBY_STATE_DIR": str(self.state), "RETRY_SECONDS": "0",
+            "STANDBY_STATE_DIR": str(self.state), "STANDBY_STATUS_DIR": str(self.status),
+            "RETRY_SECONDS": "0",
             "STANDBY_REINDEX_CMD": f"touch {self.tmp}/reindexed",
         }
         line = self.run_ok("keygen").splitlines()[-1]
@@ -137,6 +140,37 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(files(self.standby), files(self.primary))
         query = "SELECT * FROM documents_document ORDER BY id"
         self.assertEqual(execute(self.standby, query), execute(self.primary, query))
+
+    def history(self):
+        return [json.loads(line) for line in (self.status / "history.jsonl").read_text().splitlines()]
+
+    def test_history(self):
+        self.run_ok("sync")
+        add_document(self.primary, 11)
+        add_document(self.primary, 12)
+        execute(self.primary, "DELETE FROM documents_document WHERE id=1")
+        self.run_ok("sync")
+        self.sshd.terminate()
+        self.sshd.wait()
+        self.run_refused("FAILED: ssh", "sync")
+        first, second, third = self.history()
+        self.assertEqual((first["result"], first["documents"], first["added"]), ("ok", 10, 10))
+        self.assertEqual((second["documents"], second["added"], second["removed"]), (11, 2, 1))
+        self.assertEqual((third["result"], third["error"]), ("failed", "ssh ended with exit code 255"))
+        text = (self.status / "logs" / third["log"]).read_text()
+        self.assertIn("Connection refused", text)
+        self.assertIn("FAILED: ssh", text)
+        self.assertIn("6/6", (self.status / "logs" / second["log"]).read_text())
+
+    def test_history_is_limited(self):
+        self.run_ok("sync")
+        self.run_ok("promote")
+        for _ in range(3):
+            line = (self.status / "history.jsonl").read_text()
+            (self.status / "history.jsonl").write_text(line * 12)
+            self.run_refused("was promoted", "sync")
+        self.assertEqual(len(self.history()), 30)
+        self.assertEqual({p.name for p in (self.status / "logs").iterdir()}, {r["log"] for r in self.history()})
 
     def test_both_sides_in_use(self):
         self.run_ok("sync")
