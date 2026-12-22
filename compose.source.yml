@@ -17,7 +17,7 @@ volumes:
   snapshot:
   paperless-data:
     external: true
-    name: ${PAPERLESS_DATA_VOLUME:?set the name of the paperless data volume}
+    name: ${PAPERLESS_DATA_VOLUME}
   paperless-media:
     external: true
-    name: ${PAPERLESS_MEDIA_VOLUME:?set the name of the paperless media volume}
+    name: ${PAPERLESS_MEDIA_VOLUME}
