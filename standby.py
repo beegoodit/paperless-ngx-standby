@@ -287,9 +287,11 @@ def keygen(_args):
         known.write_text(found)
     print("Compare this fingerprint with the primary (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub):")
     subprocess.run(["ssh-keygen", "-lf", str(known)], check=True)
-    print("\nAdd this line to ~/.ssh/authorized_keys on the primary (replace CONTAINER):")
+    print("\nAdd this line to ~/.ssh/authorized_keys on the primary:")
+    # Found by label, because Coolify renames the container on every deployment.
     print(
-        'restrict,command="docker exec -i -e SSH_ORIGINAL_COMMAND CONTAINER standby serve" '
+        'restrict,command="docker exec -i -e SSH_ORIGINAL_COMMAND'
+        ' $(docker ps -q -f label=paperless-ngx-standby=source) standby serve" '
         + key.with_suffix(".pub").read_text().strip()
     )
 

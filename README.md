@@ -42,7 +42,7 @@ Everything else, such as `PAPERLESS_FILENAME_FORMAT` and `PAPERLESS_OCR_LANGUAGE
 standby keygen
 ```
 
-Compare the fingerprint, then add the printed line to `~/.ssh/authorized_keys` on the primary. Replace `CONTAINER` with the name of the `source` container. This key can only read paperless data. It can't open a shell or change anything.
+Compare the fingerprint, then add the printed line to `~/.ssh/authorized_keys` on the primary. This key can only read paperless data. It can't open a shell or change anything.
 
 **4. Run the first sync by hand:**
 

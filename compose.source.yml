@@ -8,6 +8,8 @@ services:
     init: true
     restart: unless-stopped
     network_mode: none
+    labels:
+      - paperless-ngx-standby=source
     volumes:
       - paperless-data:/source/data:ro
       - paperless-media:/source/media:ro

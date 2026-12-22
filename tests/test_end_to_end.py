@@ -97,7 +97,9 @@ class EndToEnd(unittest.TestCase):
         line = self.run_ok("keygen").splitlines()[-1]
         forced = f"env STANDBY_SOURCE_DIR={self.primary} {sys.executable} {SCRIPT} serve"
         (keys / "authorized").write_text(
-            line.replace("docker exec -i -e SSH_ORIGINAL_COMMAND CONTAINER standby serve", forced) + "\n"
+            line.replace(
+                "docker exec -i -e SSH_ORIGINAL_COMMAND"
+                " $(docker ps -q -f label=paperless-ngx-standby=source) standby serve", forced) + "\n"
         )
 
     def tearDown(self):
