@@ -59,6 +59,13 @@ After that, you sign in on the standby with your primary login.
 
 **6. Keep snapshots.** A sync also copies deletions, so it doesn't replace a backup. Add a daily backup with 7 copies for the standby's data and media volumes, at least an hour after the sync.
 
+## Status page
+
+An optional page shows whether the copy is current, the last 30 syncs with their logs, and the settings. It can't change anything and has no access to your documents, the database or the SSH key.
+
+1. Set `STATUS_USER` and `STATUS_PASSWORD`. Without them the page stays off.
+2. Give the `status` service a domain with HTTPS, on port 8080. The login is only protected by HTTPS.
+
 ## Commands
 
 | Command | What it does |

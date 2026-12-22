@@ -20,6 +20,19 @@ services:
       - state:/state
       - status:/status
 
+  # Read-only page with past syncs. Stays off until a login is set.
+  status:
+    build: ./status
+    init: true
+    restart: unless-stopped
+    environment:
+      STATUS_USER: ${STATUS_USER:-}
+      STATUS_PASSWORD: ${STATUS_PASSWORD:-}
+    expose:
+      - "8080"
+    volumes:
+      - status:/status:ro
+
 volumes:
   state:
   status:

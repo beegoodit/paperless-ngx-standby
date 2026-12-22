@@ -2,6 +2,9 @@
 ARG PAPERLESS_VERSION=2.20.9
 FROM paperlessngx/paperless-ngx:${PAPERLESS_VERSION}
 
+ARG PAPERLESS_VERSION=2.20.9
+ENV STANDBY_PAPERLESS_VERSION=${PAPERLESS_VERSION}
+
 USER root
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends openssh-client rsync \

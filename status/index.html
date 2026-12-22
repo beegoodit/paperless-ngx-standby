@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Paperless standby</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+  <p class="name">Paperless standby</p>
+  <section id="now" data-level="wait" aria-live="polite">
+    <h1 id="headline">Loading</h1>
+    <p id="detail"></p>
+  </section>
+
+  <section>
+    <h2>Past syncs</h2>
+    <p id="empty" hidden>No sync has run yet.</p>
+    <table id="runs" hidden>
+      <thead><tr><th>Started</th><th>Result</th><th class="num">Documents</th><th>Changes</th><th class="num">Took</th><th><span class="sr">Log</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <dl id="settings"></dl>
+    <p class="note">Settings are changed in the container's environment variables. Snapshots are not shown here.</p>
+  </section>
+</main>
+
+<dialog id="log" aria-labelledby="log-title">
+  <header><h2 id="log-title"></h2><form method="dialog"><button>Close</button></form></header>
+  <pre id="log-text" tabindex="0"></pre>
+</dialog>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

@@ -144,6 +144,9 @@ class EndToEnd(unittest.TestCase):
     def history(self):
         return [json.loads(line) for line in (self.status / "history.jsonl").read_text().splitlines()]
 
+    def page_state(self):
+        return json.loads((self.status / "status.json").read_text())["state"]
+
     def test_history(self):
         self.run_ok("sync")
         add_document(self.primary, 11)
@@ -230,8 +233,11 @@ class EndToEnd(unittest.TestCase):
 
     def test_promote_blocks_sync(self):
         self.run_ok("sync")
+        self.assertEqual(self.page_state(), "standby")
         self.run_ok("promote")
+        self.assertEqual(self.page_state(), "promoted")
         self.run_refused("was promoted", "sync")
+        self.assertEqual(self.page_state(), "promoted")
         self.run_refused("deletes everything added here", "demote")
         self.run_ok("demote", "--discard-changes")
         self.run_ok("sync")

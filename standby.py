@@ -260,6 +260,21 @@ def sync(args):
             log_file = None
             record["seconds"] = round(time.time() - started.timestamp())
             add_to_history(record)
+            write_status()
+
+
+def write_status():
+    """Tell the status page about the state and settings. No secrets."""
+    partial = STATUS / "status.partial"
+    partial.write_text(json.dumps({
+        "state": (read_marker() or {}).get("state"),
+        "primary": ENV("PRIMARY_HOST"),
+        "paperless_version": ENV("STANDBY_PAPERLESS_VERSION"),
+        "max_age_hours": ENV("MAX_AGE_HOURS", "26"),
+        "max_shrink_percent": ENV("MAX_SHRINK_PERCENT", "20"),
+        "timezone": ENV("TZ", "UTC"),
+    }) + "\n")
+    os.replace(partial, STATUS / "status.json")
 
 
 def add_to_history(record):
@@ -330,6 +345,7 @@ def promote(_args):
     if not read_marker():
         raise Refused("This instance is not a standby")
     write_marker(state="promoted")
+    write_status()
     log("Promoted. Syncs are blocked, so nothing overwrites this instance.")
 
 
@@ -337,6 +353,7 @@ def demote(args):
     if not args.discard_changes:
         raise Refused("The next sync deletes everything added here. To accept: demote --discard-changes")
     write_marker(state="standby")
+    write_status()
     log("This instance is a standby again. The next sync overwrites it.")
 
 
