@@ -1,0 +1,28 @@
+# Runs next to the standby. Schedule "standby sync" in the "sync" container.
+services:
+  sync:
+    build:
+      context: .
+      args:
+        PAPERLESS_VERSION: ${PAPERLESS_VERSION:-2.20.9}
+    init: true
+    restart: unless-stopped
+    environment:
+      PRIMARY_HOST: ${PRIMARY_HOST:?set the address of the primary}
+      PRIMARY_SSH_PORT: ${PRIMARY_SSH_PORT:-22}
+      PRIMARY_SSH_USER: ${PRIMARY_SSH_USER:-root}
+      MAX_SHRINK_PERCENT: ${MAX_SHRINK_PERCENT:-20}
+      MAX_AGE_HOURS: ${MAX_AGE_HOURS:-26}
+    volumes:
+      - paperless-data:/usr/src/paperless/data
+      - paperless-media:/usr/src/paperless/media
+      - state:/state
+
+volumes:
+  state:
+  paperless-data:
+    external: true
+    name: ${PAPERLESS_DATA_VOLUME:?set the name of the paperless data volume}
+  paperless-media:
+    external: true
+    name: ${PAPERLESS_MEDIA_VOLUME:?set the name of the paperless media volume}

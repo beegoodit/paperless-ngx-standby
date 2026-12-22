@@ -1,0 +1,5 @@
+.env
+id_ed25519*
+known_hosts
+*.sqlite3
+__pycache__/
