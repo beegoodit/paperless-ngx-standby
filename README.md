@@ -9,6 +9,8 @@ Keeps a second, running paperless-ngx in sync with your primary, one way, once a
 
 ## How it works
 
+**Primary** and **standby** are your two paperless instances. Next to each runs one small container: **source** next to the primary, **target** next to the standby.
+
 1. The primary makes a safe copy of its database while paperless keeps running.
 2. The standby fetches that copy and new documents with rsync over SSH.
 3. It checks the copy: database intact, same version, every file there.
@@ -32,9 +34,9 @@ PAPERLESS_EMPTY_TRASH_TASK_CRON=disable
 
 Everything else, such as `PAPERLESS_FILENAME_FORMAT` and `PAPERLESS_OCR_LANGUAGE`, should match the primary.
 
-**2. Deploy the containers.** Use `compose.primary.yml` on the primary and `compose.standby.yml` on the standby. The settings are in `.env.example`.
+**2. Deploy the containers.** Use `compose.source.yml` on the primary and `compose.target.yml` on the standby. The settings are in `.env.example`.
 
-**3. Connect them.** In the `sync` container on the standby:
+**3. Connect them.** In the `target` container on the standby:
 
 ```
 standby keygen
@@ -51,7 +53,7 @@ standby verify
 
 After that, you sign in on the standby with your primary login.
 
-**5. Schedule it.** In Coolify, add a scheduled task to the `sync` container: command `standby sync`, for example `0 3 * * *`. Set a generous timeout and turn on failure notifications.
+**5. Schedule it.** In Coolify, add a scheduled task to the `target` container: command `standby sync`, for example `0 3 * * *`. Set a generous timeout and turn on failure notifications. Keep auto-deploy off, so updates only arrive when you want them.
 
 **6. Keep snapshots.** A sync also copies deletions, so it doesn't replace a backup. Add a daily backup with 7 copies for the standby's data and media volumes, at least an hour after the sync.
 
@@ -67,7 +69,7 @@ After that, you sign in on the standby with your primary login.
 
 ## Failover: the primary is gone
 
-1. Run `standby promote` in the `sync` container. **Do this first**, or the next sync may overwrite new documents.
+1. Run `standby promote` in the `target` container. **Do this first**, or the next sync may overwrite new documents.
 2. Remove the four `..._CRON=disable` variables and restart paperless.
 3. Sign in with your usual login and work there.
 

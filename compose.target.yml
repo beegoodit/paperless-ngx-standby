@@ -1,6 +1,6 @@
-# Runs next to the standby. Schedule "standby sync" in the "sync" container.
+# Runs next to the standby. Schedule "standby sync" in the "target" container.
 services:
-  sync:
+  target:
     build:
       context: .
       args:
