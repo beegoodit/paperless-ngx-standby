@@ -28,6 +28,8 @@ services:
     environment:
       STATUS_USER: ${STATUS_USER:-}
       STATUS_PASSWORD: ${STATUS_PASSWORD:-}
+      # Coolify fills this in by itself. Used only if STATUS_PASSWORD is empty.
+      GENERATED_PASSWORD: $SERVICE_PASSWORD_STATUS
     expose:
       - "8080"
     volumes:

@@ -63,7 +63,7 @@ After that, you sign in on the standby with your primary login.
 
 An optional page shows whether the copy is current, the last 30 syncs with their logs, and the settings. It can't change anything and has no access to your documents, the database or the SSH key.
 
-1. Set `STATUS_USER` and `STATUS_PASSWORD`. Without them the page stays off.
+1. Set `STATUS_USER` and `STATUS_PASSWORD`. Without them the page stays off. In Coolify you can leave the password empty: it generates one, shown there as `SERVICE_PASSWORD_STATUS`.
 2. Give the `status` service a domain with HTTPS, on port 8080. The login is only protected by HTTPS.
 
 ## Commands
