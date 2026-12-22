@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -131,7 +132,8 @@ def serve(_args):
         os.replace(partial, final)
         print(json.dumps({"documents": count_documents(final), "problems": problems}))
     elif request.startswith("rsync --server --sender "):
-        os.execvp("rrsync", ["rrsync", "-ro", str(SOURCE)])
+        # Its first line names /usr/bin/python3, which the paperless image lacks.
+        os.execv(sys.executable, [sys.executable, shutil.which("rrsync"), "-ro", str(SOURCE)])
     else:
         raise Refused("Only 'snapshot' and read-only rsync are allowed")
 
