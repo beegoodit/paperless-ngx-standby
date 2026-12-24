@@ -95,7 +95,8 @@ class EndToEnd(unittest.TestCase):
             "STANDBY_DATA_DIR": str(self.standby / "data"), "STANDBY_MEDIA_DIR": str(self.standby / "media"),
             "STANDBY_STATE_DIR": str(self.state), "STANDBY_STATUS_DIR": str(self.status),
             "RETRY_SECONDS": "0",
-            "STANDBY_REINDEX_CMD": f"touch {self.tmp}/reindexed",
+            # Like paperless 3, which refuses to start without a secret key.
+            "STANDBY_REINDEX_CMD": f"sh -c 'test -n \"$PAPERLESS_SECRET_KEY\" && touch {self.tmp}/reindexed'",
         }
         line = self.run_ok("keygen").splitlines()[-1]
         forced = f"env STANDBY_SOURCE_DIR={self.primary} {sys.executable} {SCRIPT} serve"
@@ -246,6 +247,17 @@ class EndToEnd(unittest.TestCase):
         self.run_ok("sync")
         (self.standby / "media/documents/originals/2026/Büro & Co 4.pdf").write_bytes(b"broken")
         self.run_refused("document 4: checksum differs", "verify")
+
+    def test_verify_accepts_sha256(self):
+        """Paperless 3 stores SHA-256 checksums, paperless 2 stored MD5."""
+        for number, name in execute(self.primary, "SELECT id, filename FROM documents_document"):
+            content = (self.primary / "media/documents/originals" / name).read_bytes()
+            execute(self.primary, "UPDATE documents_document SET checksum = ? WHERE id = ?",
+                    [hashlib.sha256(content).hexdigest(), number])
+        self.run_ok("sync")
+        self.run_ok("verify")
+        next((self.standby / "media").rglob("*.pdf")).write_bytes(b"broken")
+        self.run_refused("checksum differs", "verify")
 
     def test_primary_unreachable(self):
         self.run_ok("sync")

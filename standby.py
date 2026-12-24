@@ -11,6 +11,7 @@ import fcntl
 import hashlib
 import json
 import os
+import secrets
 import shlex
 import shutil
 import sqlite3
@@ -54,10 +55,10 @@ def log(message):
     write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {message}")
 
 
-def run(command):
+def run(command, env=None):
     """Run a command and pass its output on line by line."""
     with subprocess.Popen(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env
     ) as process:
         for line in process.stdout:
             write(line.rstrip())
@@ -238,7 +239,9 @@ def sync_once(args, live, staged):
     rsync("media/documents/", f"{MEDIA}/documents/", "--delete-after")
 
     log("6/6 Rebuilding the search index")
-    run(shlex.split(REINDEX))
+    # Paperless 3 refuses to start without a secret key. The index does not use
+    # it, so a random one per run avoids copying the real key here.
+    run(shlex.split(REINDEX), env={"PAPERLESS_SECRET_KEY": secrets.token_hex(32), **os.environ})
     return {"documents": new, "added": len(after - before), "removed": len(before - after)}
 
 
