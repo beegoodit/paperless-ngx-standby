@@ -68,13 +68,14 @@ def run(command, env=None):
 
 # --- database -------------------------------------------------------------
 
-def open_ro(path):
+def open_ro(path, idle=False):
     if not Path(path).is_file():
         raise Refused(f"Database not found: {path}")
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    options = "mode=ro&immutable=1" if idle else "mode=ro"
+    return sqlite3.connect(f"file:{path}?{options}", uri=True, timeout=30)
 
 
-def copy_database(source, target, seconds=120):
+def copy_database(source, target, seconds=120, idle=False):
     """Copy a SQLite database with SQLite's online backup API.
 
     Safe while either side is in use. The target changes in one transaction:
@@ -86,12 +87,55 @@ def copy_database(source, target, seconds=120):
         if remaining and time.monotonic() > deadline:
             raise Refused(f"Database stayed locked for {seconds} seconds: {target}")
 
-    src, dst = open_ro(source), sqlite3.connect(target, timeout=5)
+    src, dst = open_ro(source, idle), sqlite3.connect(target, timeout=5)
     try:
         src.backup(dst, progress=check_deadline)
     finally:
         dst.close()
         src.close()
+
+
+def idle_stamp(path):
+    """Identify the content of a WAL database that nobody has open, else None."""
+    with open(path, "rb") as handle:
+        wal_mode = handle.read(20)[18:] == b"\x02\x02"
+    if not wal_mode or Path(f"{path}-wal").exists():
+        return None
+    info = os.stat(path)
+    return info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def snapshot_database(source, target, attempts=20):
+    """Copy the database of a running paperless from a read-only mount.
+
+    Paperless 3 uses SQLite's WAL mode. While nobody has such a database open,
+    SQLite cannot open it read-only the normal way, because it would have to
+    create files next to it. It is then read directly, and the copy only counts
+    if nobody touched the database in the meantime.
+    """
+    if not Path(source).is_file():
+        raise Refused(f"Database not found: {source}")
+    for attempt in range(1, attempts + 1):
+        for leftover in (target, f"{target}-wal", f"{target}-shm"):
+            Path(leftover).unlink(missing_ok=True)
+        stamp = idle_stamp(source)
+        try:
+            copy_database(source, target, idle=stamp is not None)
+            if stamp is None or stamp == idle_stamp(source):
+                break
+        except sqlite3.OperationalError:
+            # Paperless may have closed the database just before we opened it.
+            if attempt == attempts:
+                raise
+        time.sleep(0.5)
+    else:
+        raise Refused(f"Database kept changing during the copy: {source}")
+    # One plain file, so nothing gets lost when it is sent.
+    db = sqlite3.connect(target)
+    try:
+        db.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        db.close()
 
 
 def count_documents(path):
@@ -157,8 +201,7 @@ def serve(_args):
     if request == "snapshot":
         folder = SOURCE / "snapshot"
         partial, final = folder / "db.partial", folder / "db.sqlite3"
-        partial.unlink(missing_ok=True)
-        copy_database(SOURCE / "data" / "db.sqlite3", partial)
+        snapshot_database(SOURCE / "data" / "db.sqlite3", partial)
         problems = check_files(partial, SOURCE / "media")
         os.replace(partial, final)
         print(json.dumps({"documents": count_documents(final), "problems": problems}))

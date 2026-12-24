@@ -68,6 +68,7 @@ def files(root):
 class EndToEnd(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
         self.primary, self.standby = self.tmp / "primary", self.tmp / "standby"
         make_paperless(self.primary, 10)
         (self.primary / "snapshot").mkdir()
@@ -106,10 +107,21 @@ class EndToEnd(unittest.TestCase):
                 " $(docker ps -q -f label=paperless-ngx-standby=source) standby serve", forced) + "\n"
         )
 
+    def mount_read_only(self):
+        """Give the primary's data the same read-only mount as in compose.source.yml."""
+        real = self.tmp / "real-data"
+        shutil.move(self.primary / "data", real)
+        (self.primary / "data").mkdir()
+        if subprocess.run(["mount", "--bind", "-o", "ro", real, self.primary / "data"]).returncode:
+            self.skipTest("Not allowed to mount")
+        self.addCleanup(subprocess.run, ["umount", self.primary / "data"], check=True)
+        with self.assertRaises(OSError):
+            (self.primary / "data/x").touch()
+        return real / "db.sqlite3"
+
     def tearDown(self):
         self.sshd.terminate()
         self.sshd.wait()
-        shutil.rmtree(self.tmp)
 
     def run_standby(self, *args):
         return subprocess.run([sys.executable, SCRIPT, *args], env=self.env, text=True,
@@ -147,6 +159,52 @@ class EndToEnd(unittest.TestCase):
 
     def page_state(self):
         return json.loads((self.status / "status.json").read_text())["state"]
+
+    def test_idle_wal_database(self):
+        """Paperless 3 uses WAL. With no connection open there is no -wal file."""
+        for root in (self.primary, self.standby):
+            execute(root, "PRAGMA journal_mode=WAL")
+        path = self.mount_read_only()
+        self.assertFalse(Path(f"{path}-wal").exists())
+        self.run_ok("sync")
+        self.assertEqual(count(self.standby), 10)
+        self.assertEqual(execute(self.standby, "PRAGMA journal_mode"), [("wal",)])
+
+    def test_busy_wal_database(self):
+        """Like Django: a new connection for every request, closed right after."""
+        for root in (self.primary, self.standby):
+            execute(root, "PRAGMA journal_mode=WAL")
+        execute(self.primary, "CREATE TABLE pair (a INTEGER, b INTEGER, filler BLOB)")
+        execute(self.primary, "CREATE TABLE last (a INTEGER)")
+        execute(self.primary, "INSERT INTO last VALUES (0)")
+        path, stop, written = self.mount_read_only(), threading.Event(), []
+
+        def writer():
+            while not stop.is_set():
+                db = sqlite3.connect(path, timeout=30)
+                number = len(written) + 1
+                with db:
+                    db.execute("INSERT INTO pair VALUES (?, ?, randomblob(20000))", [number, number])
+                    db.execute("UPDATE last SET a = ?", [number])
+                db.close()
+                written.append(number)
+                time.sleep(0.02)
+
+        thread = threading.Thread(target=writer)
+        thread.start()
+        try:
+            for _ in range(4):
+                time.sleep(0.2)
+                before = len(written)
+                self.run_ok("sync")
+                rows, highest = execute(self.standby, "SELECT count(*), max(a) FROM pair")[0]
+                self.assertEqual(rows, highest)
+                self.assertEqual(execute(self.standby, "SELECT a FROM last"), [(highest,)])
+                self.assertGreaterEqual(highest, before)
+                self.assertEqual(execute(self.standby, "PRAGMA integrity_check"), [("ok",)])
+        finally:
+            stop.set()
+            thread.join()
 
     def test_history(self):
         self.run_ok("sync")
